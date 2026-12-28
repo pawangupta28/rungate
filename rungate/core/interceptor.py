@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -303,6 +304,7 @@ class Rungate:
         args: Optional[Dict[str, Any]] = None,
         metadata: Optional[Dict[str, Any]] = None,
         callable: Optional[Callable] = None,
+        func: Optional[Callable] = None,
     ) -> GateResult:
         """
         Execute a tool-call through the governance gate.
@@ -313,6 +315,8 @@ class Rungate:
             args: Arguments to the tool
             metadata: Optional metadata (trace_id, session_id, etc.)
             callable: Optional function to execute if the call is allowed
+            func: Optional zero-argument closure to execute instead of callable
+                (used by the framework adapters)
 
         Returns:
             GateResult with allowed/blocked status and result/error
@@ -352,6 +356,8 @@ class Rungate:
         call.status = CallStatus.ALLOWED
         result_value = None
         exec_callable = callable or self._tool_registry.get(tool)
+        if func is not None:
+            exec_callable = lambda **_: func()
 
         if exec_callable is not None:
             try:
@@ -395,6 +401,7 @@ class Rungate:
         args: Optional[Dict[str, Any]] = None,
         metadata: Optional[Dict[str, Any]] = None,
         callable: Optional[Callable] = None,
+        func: Optional[Callable] = None,
     ) -> GateResult:
         """Async version of call()."""
         call = ToolCall(
@@ -429,6 +436,8 @@ class Rungate:
         call.status = CallStatus.ALLOWED
         result_value = None
         exec_callable = callable or self._tool_registry.get(tool)
+        if func is not None:
+            exec_callable = lambda **_: func()
 
         if exec_callable is not None:
             try:
@@ -436,6 +445,8 @@ class Rungate:
                     result_value = await exec_callable(**call.args)
                 else:
                     result_value = exec_callable(**call.args)
+                    if inspect.isawaitable(result_value):
+                        result_value = await result_value
                 call.status = CallStatus.EXECUTED
                 call.result = result_value
             except Exception as e:
@@ -639,6 +650,8 @@ class Rungate:
 class ToolCallBlocked(Exception):
     """Raised when a wrapped tool-call is blocked by the gate."""
 
-    def __init__(self, message: str, gate_result: Optional[GateResult] = None):
+    def __init__(self, message: str, gate_result: Optional[GateResult] = None,
+                 call: Optional[ToolCall] = None):
         super().__init__(message)
         self.gate_result = gate_result
+        self.call = call or (gate_result.call if gate_result else None)

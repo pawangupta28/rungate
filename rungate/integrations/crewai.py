@@ -25,6 +25,7 @@ Usage:
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, Dict, List, Optional
 
 from rungate.core.interceptor import Rungate, GateResult
@@ -76,11 +77,23 @@ class RungateCrewTool:
 
         return result.result
 
+    def run(self, *args: Any, **kwargs: Any) -> Any:
+        """Gated: must not be proxied to the raw tool."""
+        return self._run(*args, **kwargs)
+
+    async def arun(self, *args: Any, **kwargs: Any) -> Any:
+        """Gated: must not be proxied to the raw tool."""
+        return await self._arun(*args, **kwargs)
+
+    def to_structured_tool(self) -> Any:
+        """Gated: must not be proxied to the raw tool."""
+        return _as_crewai_tool(self).to_structured_tool()
+
     async def _arun(self, *args: Any, **kwargs: Any) -> Any:
         """Async tool execution through Rungate."""
         call_args = self._extract_args(args, kwargs)
 
-        if hasattr(self._tool, "_arun"):
+        if _supports_async(self._tool):
             result = await self._gate.acall(
                 agent=self._agent,
                 tool=self.name,
@@ -119,18 +132,52 @@ class RungateCrewTool:
         return f"RungateCrewTool({self.name}, agent={self._agent})"
 
 
+def _supports_async(tool: Any) -> bool:
+    """True if the tool has a real async implementation, not CrewAI's stub."""
+    fn = getattr(tool, "func", None)
+    if fn is not None:
+        return inspect.iscoroutinefunction(fn)
+    try:
+        from crewai.tools import BaseTool
+    except ImportError:
+        return hasattr(tool, "_arun")
+    return hasattr(tool, "_arun") and getattr(type(tool), "_arun", None) is not BaseTool._arun
+
+
+def _as_crewai_tool(wrapper: RungateCrewTool) -> Any:
+    """CrewAI agents only accept BaseTool instances, so present the wrapper as one."""
+    try:
+        from crewai.tools import BaseTool
+    except ImportError:
+        return wrapper
+    tool = wrapper._tool
+    if not isinstance(tool, BaseTool):
+        return wrapper
+
+    class GatedCrewTool(BaseTool):
+        def _run(self, *args: Any, **kwargs: Any) -> Any:
+            return wrapper._run(*args, **kwargs)
+
+        async def _arun(self, *args: Any, **kwargs: Any) -> Any:
+            return await wrapper._arun(*args, **kwargs)
+
+    fields = ("name", "description", "args_schema", "env_vars", "cache_function",
+              "result_as_answer", "max_usage_count")
+    return GatedCrewTool(**{f: getattr(tool, f) for f in fields if hasattr(tool, f)})
+
+
 def gate_tools(
     tools: List[Any],
     gate: Rungate,
     agent: str = "crewai_agent",
-) -> List[RungateCrewTool]:
+) -> List[Any]:
     """
     Wrap a list of CrewAI tools with Rungate.
 
     Usage:
         safe_tools = gate_tools([search_tool, scrape_tool], gate, agent="researcher")
     """
-    return [RungateCrewTool(t, gate, agent) for t in tools]
+    return [_as_crewai_tool(RungateCrewTool(t, gate, agent)) for t in tools]
 
 
 def gate_agent(agent: Any, gate: Rungate) -> Any:
