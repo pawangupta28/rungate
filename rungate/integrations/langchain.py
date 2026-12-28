@@ -64,15 +64,15 @@ class RungateToolWrapper:
         self.name = getattr(tool, "name", type(tool).__name__)
         self.description = getattr(tool, "description", "")
 
-    def run(self, tool_input: Any, **kwargs: Any) -> Any:
+    def run(self, tool_input: Any, *args: Any, **kwargs: Any) -> Any:
         """Run the tool through Rungate's pipeline."""
-        args = self._normalize_args(tool_input)
+        call_args = self._normalize_args(tool_input)
 
         result = self._gate.call(
             agent=self._agent,
             tool=self.name,
-            args=args,
-            func=lambda: self._tool.run(tool_input, **kwargs),
+            args=call_args,
+            func=lambda: self._tool.run(tool_input, *args, **kwargs),
         )
 
         if not result.allowed:
@@ -84,15 +84,15 @@ class RungateToolWrapper:
 
         return result.result
 
-    async def arun(self, tool_input: Any, **kwargs: Any) -> Any:
+    async def arun(self, tool_input: Any, *args: Any, **kwargs: Any) -> Any:
         """Async run the tool through Rungate's pipeline."""
-        args = self._normalize_args(tool_input)
+        call_args = self._normalize_args(tool_input)
 
         result = await self._gate.acall(
             agent=self._agent,
             tool=self.name,
-            args=args,
-            func=lambda: self._tool.arun(tool_input, **kwargs),
+            args=call_args,
+            func=lambda: self._tool.arun(tool_input, *args, **kwargs),
         )
 
         if not result.allowed:
@@ -103,6 +103,14 @@ class RungateToolWrapper:
             )
 
         return result.result
+
+    def invoke(self, input: Any, *args: Any, **kwargs: Any) -> Any:
+        """Gated: must not be proxied to the raw tool."""
+        return _as_langchain_tool(self).invoke(input, *args, **kwargs)
+
+    async def ainvoke(self, input: Any, *args: Any, **kwargs: Any) -> Any:
+        """Gated: must not be proxied to the raw tool."""
+        return await _as_langchain_tool(self).ainvoke(input, *args, **kwargs)
 
     def _normalize_args(self, tool_input: Any) -> Dict[str, Any]:
         """Normalize LangChain tool input to a dict."""
@@ -118,6 +126,36 @@ class RungateToolWrapper:
 
     def __repr__(self) -> str:
         return f"RungateToolWrapper({self.name}, agent={self._agent})"
+
+
+def _as_langchain_tool(wrapper: RungateToolWrapper) -> Any:
+    """LangChain agents only accept BaseTool instances, so present the wrapper as one."""
+    try:
+        from langchain_core.tools import BaseTool
+    except ImportError:
+        return wrapper
+    tool = wrapper._tool
+    if not isinstance(tool, BaseTool):
+        return wrapper
+
+    class GatedLangChainTool(BaseTool):
+        # invoke()/ainvoke() and agents all go through run()/arun()
+        def run(self, tool_input: Any, *args: Any, **kwargs: Any) -> Any:
+            return wrapper.run(tool_input, *args, **kwargs)
+
+        async def arun(self, tool_input: Any, *args: Any, **kwargs: Any) -> Any:
+            return await wrapper.arun(tool_input, *args, **kwargs)
+
+        def _run(self, **kwargs: Any) -> Any:
+            return wrapper.run(kwargs)
+
+    fields = ("return_direct", "response_format", "tags", "metadata", "extras")
+    return GatedLangChainTool(
+        name=tool.name,
+        description=tool.description,
+        args_schema=tool.args_schema or tool.get_input_schema(),
+        **{f: getattr(tool, f) for f in fields if hasattr(tool, f)},
+    )
 
 
 class RungateCallback:
@@ -184,4 +222,4 @@ def wrap_tools(
         gate = Rungate(config)
         safe_tools = wrap_tools(tools, gate, agent="my_agent")
     """
-    return [RungateToolWrapper(t, gate, agent) for t in tools]
+    return [_as_langchain_tool(RungateToolWrapper(t, gate, agent)) for t in tools]
