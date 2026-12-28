@@ -14,3 +14,12 @@ build/
 .env
 venv/
 .venv/
+
+# Demo output
+rungate_demo_audit.jsonl
+
+# Secrets
+.env
+.env.*
+demo_workspace/
+rungate_data_audit.jsonl

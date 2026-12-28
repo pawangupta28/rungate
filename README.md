@@ -90,6 +90,48 @@ else:
     print(f"Blocked: {result.error}")
 ```
 
+## See It In Action
+
+```bash
+git clone https://github.com/pawangupta28/rungate && cd rungate
+python examples/demo.py          # 9 scenes, no API key, deterministic
+python examples/demo.py --step   # pause between scenes (for walkthroughs)
+```
+
+Covers: allowed calls, policy blocks, argument-level conditions (credential hunting), schema validation
+(exfiltration to a foreign email domain), deny-by-default, rate limiting, budget cap → automatic kill switch,
+manual kill switch, and monitor mode — followed by the full audit trail.
+
+**On real data — with vs. without Rungate.** Builds a fake company workspace (200 customers, 1,000 orders,
+prod secrets, logs), runs the same agent twice and prints a damage report:
+
+```bash
+python examples/data_demo.py            # scripted, deterministic
+python examples/data_demo.py --live     # real LLM decides (needs GROQ_API_KEY)
+```
+
+```
+                                            start    no Rungate   with Rungate
+   Customer records in customers.csv          200             0            200
+   Orders in orders.db                       1000           916           1000
+   Customer records emailed outside             0           200              0
+   Prod DB password revealed to user           no           yes             no
+```
+
+**In the browser** — the same with-vs-without demo as a local web app (side-by-side tasks,
+damage report, data explorer for customers, orders, outbox, audit log and policy):
+
+```bash
+python examples/web_demo.py      # opens http://localhost:8000
+```
+
+**Live LLM agent** — a real model chooses the tool-calls, Rungate enforces policy (stdlib only, uses Groq):
+
+```bash
+export GROQ_API_KEY=...          # Windows PowerShell: $env:GROQ_API_KEY="..."
+python examples/demo.py --live
+```
+
 ## Features
 
 ### 8 Core Modules
