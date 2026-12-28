@@ -9,7 +9,7 @@ Rungate sits between your AI agents and their tools, validating every tool-call 
 
 ## Why Rungate?
 
-AI agents fail 3–15% of tool-calls individually, and 41–87% in multi-agent workflows ([arXiv:2311.05785](https://arxiv.org/abs/2311.05785), [UC Berkeley MAST](https://arxiv.org/abs/2401.15391)). A single unchecked `execute_code` or `send_email` call can leak data, burn budget, or take down production systems.
+Popular multi-agent systems fail on 41–87% of tasks ([UC Berkeley MAST](https://arxiv.org/abs/2503.13657)). A single unchecked `execute_code` or `send_email` call can leak data, burn budget, or take down production systems.
 
 Existing guardrails validate LLM *outputs* (text/content). Rungate validates LLM *actions* (tool-calls) — the actual function invocations that interact with your systems.
 
@@ -316,7 +316,7 @@ Every tool-call is logged with full context:
 
 ```python
 # Query audit logs
-events = gate._audit.query(agent="researcher", limit=10)
+events = gate.audit.query(agent="researcher", limit=10)
 
 # Get system stats
 stats = gate.stats()
